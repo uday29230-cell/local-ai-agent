@@ -1,0 +1,4 @@
+Cloud hosting: 12000
+Training: 8000
+Tools: 5000
+Total: 25000

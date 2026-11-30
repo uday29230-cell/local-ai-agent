@@ -1,0 +1,19 @@
+Docker is a platform for building, shipping, and running applications inside containers. Containers package an application with all its dependencies, so it runs consistently across different environments, unlike traditional deployment methods that suffer from "it works on my machine" problems.
+
+Financial NULL amounts must never be defaulted to zero. They must be quarantined or explicitly flagged, since silently treating a missing value as zero can badly distort financial calculations and reporting, especially in aggregated totals or averages.
+
+Embeddings are numerical representations of text that capture meaning. Sentences with similar meaning produce embeddings that are numerically close together, even if they share no common words, which is what makes semantic search possible.
+
+Airflow uses DAGs, or Directed Acyclic Graphs, to define workflows as a series of tasks with dependencies. Each task runs only after its upstream dependencies have completed successfully, and failed tasks can be configured to retry automatically.
+
+Retry logic with backoff means waiting progressively longer between failed attempts, rather than retrying instantly. This gives a struggling server time to recover instead of being hit repeatedly, which can make an outage worse.
+
+Context window trimming means only sending the most recent portion of a conversation to a model, instead of the entire history, to stay within token limits and control cost on hosted APIs.
+
+Input validation means rejecting bad input, such as empty messages or excessively long text, before it reaches a network call, so invalid requests don't waste time or money.
+
+PySpark is a Python API for Apache Spark, used for large-scale distributed data processing. It allows operations on massive datasets to be parallelized across a cluster of machines rather than a single computer.
+
+AWS Glue is a serverless data integration service used for discovering, preparing, and combining data for analytics. It is commonly used to build ETL pipelines that move and transform data between different storage systems.
+
+A vector database stores embeddings and allows fast similarity search across them, which is essential for retrieval-augmented generation systems that need to search across thousands or millions of document chunks quickly.

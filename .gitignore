@@ -1,0 +1,7 @@
+chroma_db/
+trash/
+secret.txt
+chat.log
+__pycache__/
+*.pyc
+_backup/
