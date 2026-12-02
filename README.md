@@ -4,7 +4,7 @@ A small agent that runs entirely on your machine with Ollama. It answers questio
 knowledge base (RAG), reads files from a sandboxed folder, plans multi-step tasks, and
 checks its own answers with deterministic code instead of trusting the model.
 
-I built it over about 45 sessions while learning AI engineering. The point of the project is
+I built it over about 47 sessions while learning AI engineering. The point of the project is
 not a polished chatbot. It is a record of where a small model fails and what code can and
 cannot do about it.
 
@@ -30,6 +30,7 @@ cannot do about it.
 ```
 python agent.py                  # runs four example goals
 python cli.py                    # simple menu: type your own goal, run an example, list files
+python evaluate.py --runs 3      # runs the 21 evaluation goals three times each (about 40 minutes)
 python test_checks.py            # offline tests for the checks (no Ollama needed)
 python test_retry.py             # offline tests for the retry logic and blocking (no Ollama needed)
 python test_goal_coverage.py     # offline tests for the coverage check (no Ollama needed)
@@ -69,25 +70,48 @@ python agent.py
 | `sentence_check.py` | Word-overlap check on sentences |
 | `rag_pipeline.py` | Retrieval with a distance threshold |
 | `knowledge_base.txt` | The documents it searches |
+| `workspace/` | Three sample files the example goals read |
+| `eval_goals.py` | The 21 evaluation goals and what a correct answer must contain |
+| `evaluate.py` | Runs the goals, grades the answers by code, saves every run |
+| `results/` | Saved runs, including the evaluation results (`.jsonl`) |
 | `test_checks.py`, `test_retry.py`, `test_goal_coverage.py` | Offline tests |
+
+## Results
+
+21 goals, 3 runs each, `llama3.2:3b`, 63 runs in total (40 minutes on an 8 GB laptop).
+
+| Outcome | Runs |
+|---|---|
+| Correct | 51 (81%) |
+| Blocked by the coverage check (no answer, no wrong answer) | 2 (3%) |
+| Wrong answer, shown with a warning | 4 (6%) |
+| Wrong answer, shown with no warning | 6 (10%) |
+
+Ten wrong answers reached the reader, and six of them had no warning at all.
+
+- Grading is plain word matching done by code, so a wrong answer that happens to contain the right
+  words passes. Treat the failure rates as a lower bound.
+- One goal ("What action came out of the team meeting?") failed all three runs, because it never
+  names `meeting_notes.txt` and the coverage check matches names literally.
+- To re-read the saved run: `python evaluate.py --summary results\eval_llama3.2-3b_20261202_1632.jsonl`
 
 ## What I learned (known limits)
 
-These are real results from my runs, not hypotheticals. Each run used four example goals, so
-they show failure modes, not failure rates.
+These are real results from my runs, not hypotheticals.
 
 - **A small model writes unreliable wording.** The same goal produced "0 items left", "2000 left to do", and "25000 tasks remaining" on different runs.
 - **Some false answers pass every precise check.** "25000 tasks remaining" passed because 25000 appears in the budget file. The number check asks whether a number exists in the sources, not whether it means what the answer says.
 - **Asking the model to verify itself failed.** A second model call with the same model marked a fabricated Airflow answer as SUPPORTED. Simple code checks caught what it missed.
 - **A retry helps only with problems a check can see.** It fixed false answers such as "your files appear to be empty", but once it fixed a false claim by dropping half of the answer.
-- **A bigger model changed the failures, not whether they happen.** I ran four goals twice each on `llama3.1:8b` and `llama3.2:3b`. The 8B invented a todo list without ever reading `todo.txt`, and that answer passed every check. The 3B garbled a label ("To: 5000").
+- **A bigger model changed the failures, not whether they happen.** I ran four goals twice each on `llama3.1:8b` and `llama3.2:3b`. The 8B invented a todo list without ever reading `todo.txt`, and that answer passed every check. The 3B garbled a label ("To: 5000"). That comparison is only four goals, so it does not show which model is better.
 - **The cause is often the plan or the tool choice, not the summary.** The checks compare the answer to the sources, so they cannot see what was never read. That is why the coverage check compares the goal to what was retrieved. It matches names literally, so a goal that describes a file in other words will not trigger it.
 - **Code should state the facts.** The missing-file notice, the INCOMPLETE notice and the raw `SOURCES` block are printed by code and were correct in every run.
 - **Only the coverage check blocks.** The other checks flag a wrong answer but still print it, with the flags and sources beside it.
+- **If Ollama is unreachable, the agent says "Nothing was retrieved".** That hides the real cause.
 
 ## Roadmap
 
+- Let informal names ("my tasks", "the team meeting") count as a mention of a file, then re-run the 21 goals to measure the change.
+- Run the same 21 goals on `llama3.1:8b` for a proper comparison.
 - Extend blocking to the other checks, or show their flags above the answer.
-- Let informal names ("my tasks") count as a mention of a file.
-- Evaluate on a larger set of goals than the four built-in examples, and repeat each goal more than twice.
-- Try a much larger or hosted model for the summary step.
+- Report "Ollama unreachable" instead of "Nothing was retrieved".
