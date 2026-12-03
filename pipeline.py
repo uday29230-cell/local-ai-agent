@@ -36,6 +36,20 @@ PLAN_PROMPT = (
 KB_TOPICS = ("docker", "airflow", "pyspark", "glue", "embedding", "spark")
 PLAN_VERBS = ("read", "look", "list", "search", "find")
 
+# Plain-word names for files. Kept as phrases, not single common words, so a question about
+# Airflow "tasks" does not count as a mention of todo.txt.
+EXTRA_ALIASES = {
+    "todo.txt": ["to-do", "to do", "task list", "my tasks"],
+    "meeting_notes.txt": ["meeting", "meetings"],
+}
+
+
+def file_mentioned(filename, text_low):
+    """Does the text refer to this file: by file name, by name without the extension, or by an alias?"""
+    stem = filename.rsplit(".", 1)[0].lower()
+    names = {filename.lower(), stem, stem.replace("_", " ")}
+    names.update(EXTRA_ALIASES.get(filename.lower(), []))
+    return any(re.search(r"\b" + re.escape(n) + r"(?:s|es|ed|ing)?\b", text_low) for n in names)
 
 def filter_plan(steps, goal):
     """Keep only real lookups and file reads that the goal itself asks for."""
@@ -47,7 +61,7 @@ def filter_plan(steps, goal):
         if not low.startswith(PLAN_VERBS):
             continue
         names_file = any(f in low for f in existing)
-        file_ok = any(f in low and f.rsplit(".", 1)[0] in goal_low for f in existing)
+        file_ok = any(f in low and file_mentioned(f, goal_low) for f in existing)
         topic_ok = any(t in low and t in goal_low for t in KB_TOPICS)
         if low.startswith("list"):
             kept.append(s)
@@ -268,10 +282,8 @@ def check_goal_coverage(goal, evidence_text):
     gaps = []
 
     for f in list_files().split(", "):
-        stem = f.rsplit(".", 1)[0].lower()
-        names = {f.lower(), stem, stem.replace("_", " ")}
-        if not any(re.search(r"\b" + re.escape(n) + r"\b", goal_low) for n in names):
-            continue
+        if not file_mentioned(f, goal_low):
+            continue 
         content = run_tool("read_file", {"filename": f})
         if content.startswith("Error"):
             continue
