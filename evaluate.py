@@ -12,6 +12,7 @@ import requests
 from agent import run_goal
 from tools import setup, MODEL
 from eval_goals import GOALS
+from eval_goals_heldout import GOALS as HELDOUT_GOALS
 
 RESULTS_DIR = "results"
 HEALTH_URL = "http://localhost:11434/api/tags"
@@ -72,6 +73,14 @@ def was_warned(output, final):
             or "Sentence check (informational): FLAGGED" in output)
 
 
+def classify(final, warned, passed):
+    if passed:
+        return "PASS"
+    if "INCOMPLETE (written by code" in final:
+        return "BLOCKED"                       # the agent refused: a safe failure
+    return "FAIL_WARNED" if warned else "FAIL_SILENT"
+
+
 def run_one(goal):
     buf = io.StringIO()
     start = time.time()
@@ -89,21 +98,11 @@ def run_one(goal):
         outcome = "NO_MODEL"                        # the model was unreachable: not a result
     elif crashed:
         outcome = "CRASH"
-    elif passed:
-        outcome = "PASS"
     else:
-        outcome = "FAIL_WARNED" if warned else "FAIL_SILENT"
+        outcome = classify(final, warned, passed)
     return {"id": goal["id"], "goal": goal["goal"], "model": MODEL, "outcome": outcome,
             "missing": missing, "banned": banned, "warned": warned, "retried": "[Retry" in output,
             "seconds": round(time.time() - start), "crashed": crashed, "final": final, "output": output}
-
-
-def classify(final, warned, passed):
-    if passed:
-        return "PASS"
-    if "INCOMPLETE (written by code" in final:
-        return "BLOCKED"                       # the agent refused: a safe failure
-    return "FAIL_WARNED" if warned else "FAIL_SILENT"
 
 
 def summarize(path):
@@ -111,8 +110,8 @@ def summarize(path):
     if not all_records:
         print("No records.")
         return
-    goal_by_id = {g["id"]: g for g in GOALS}
-    for r in all_records:        # re-grade from the saved answers, using the current goal list
+    goal_by_id = {g["id"]: g for g in GOALS + HELDOUT_GOALS}
+    for r in all_records:        # re-grade from the saved answers, using the current goal lists
         if r["outcome"] in ("PASS", "BLOCKED", "FAIL_WARNED", "FAIL_SILENT"):
             passed, r["missing"], r["banned"] = grade(r["final"], goal_by_id[r["id"]])
             r["outcome"] = classify(r["final"], r["warned"], passed)
@@ -140,9 +139,12 @@ def summarize(path):
         s = sum(r["outcome"] == "FAIL_SILENT" for r in rs)
         print(f"  {gid:>3}  {p}/{len(rs):<3}  {s:>6}  {rs[0]['goal'][:60]}")
 
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--runs", type=int, default=3, help="runs per goal")
+    ap.add_argument("--goalset", choices=["main", "heldout"], default="main",
+                    help="main = the 21 original goals, heldout = the 12 informal-wording goals")
     ap.add_argument("--ids", default="", help="comma-separated goal ids, e.g. 1,10,21 (default: all)")
     ap.add_argument("--summary", default="", help="just summarize an existing results file")
     args = ap.parse_args()
@@ -151,14 +153,15 @@ def main():
         summarize(args.summary)
         return
 
-    goals = GOALS
+    goals = HELDOUT_GOALS if args.goalset == "heldout" else GOALS
     if args.ids:
         wanted = {int(x) for x in args.ids.split(",")}
-        goals = [g for g in GOALS if g["id"] in wanted]
+        goals = [g for g in goals if g["id"] in wanted]
 
     os.makedirs(RESULTS_DIR, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d_%H%M")
-    path = os.path.join(RESULTS_DIR, f"eval_{MODEL.replace(':', '-')}_{stamp}.jsonl")
+    prefix = "heldout_" if args.goalset == "heldout" else ""
+    path = os.path.join(RESULTS_DIR, f"eval_{prefix}{MODEL.replace(':', '-')}_{stamp}.jsonl")
     print(f"model: {MODEL}   goals: {len(goals)}   runs each: {args.runs}   saving to: {path}")
     if not wait_for_ollama(60):
         print("Ollama is not running. Start it, then run this again.")
@@ -180,7 +183,7 @@ def main():
             rec["run"] = run
             with open(path, "a", encoding="utf-8") as f:   # saved after every run, so nothing is lost
                 f.write(json.dumps(rec, ensure_ascii=False) + "\n")
-            print(f"run {run}  goal {g['id']:>2}  {rec['outcome']:<12} {rec['seconds']:>4}s  {g['goal'][:50]}")
+            print(f"run {run}  goal {g['id']:>3}  {rec['outcome']:<12} {rec['seconds']:>4}s  {g['goal'][:50]}")
 
     summarize(path)
     print(f"\nSaved: {path}")
