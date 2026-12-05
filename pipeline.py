@@ -43,7 +43,6 @@ EXTRA_ALIASES = {
     "meeting_notes.txt": ["meeting", "meetings"],
 }
 
-
 def file_mentioned(filename, text_low):
     """Does the text refer to this file: by file name, by name without the extension, or by an alias?"""
     stem = filename.rsplit(".", 1)[0].lower()
@@ -51,17 +50,35 @@ def file_mentioned(filename, text_low):
     names.update(EXTRA_ALIASES.get(filename.lower(), []))
     return any(re.search(r"\b" + re.escape(n) + r"(?:s|es|ed|ing)?\b", text_low) for n in names)
 
-def filter_plan(steps, goal):
-    """Keep only real lookups and file reads that the goal itself asks for."""
+KB_GOAL_DISTANCE = 370.0   # from the Day 50 distance check: KB goals <= 331, unnamed file goals >= 403
+
+def goal_matches_kb(goal, retrieve=None, limit=KB_GOAL_DISTANCE):
+    """True if the goal itself is close to something in the knowledge base."""
+    try:
+        if retrieve is None:
+            from rag_pipeline import retrieve_top_chunk as retrieve
+        distance, _chunk = retrieve(goal)
+        return distance < limit
+    except Exception:
+        return False   # cannot tell, so do not treat it as a knowledge-base question
+    
+def filter_plan(steps, goal, kb_match=False):
+    """Keep real lookups and file reads.
+    - If the goal names a workspace file (name, name without extension, or alias), only reads
+      of the named files are kept: trust the goal, not the planner.
+    - If the goal names no file, reads are kept unless the goal is a knowledge-base
+      question (kb_match True): trust the planner."""
     goal_low = goal.lower()
     existing = [f.lower() for f in list_files().split(", ")]
+    goal_names_any = any(file_mentioned(f, goal_low) for f in existing)
     kept = []
     for s in steps:
         low = s.lower()
         if not low.startswith(PLAN_VERBS):
             continue
         names_file = any(f in low for f in existing)
-        file_ok = any(f in low and file_mentioned(f, goal_low) for f in existing)
+        this_file_named = any(f in low and file_mentioned(f, goal_low) for f in existing)
+        file_ok = this_file_named if goal_names_any else not kb_match
         topic_ok = any(t in low and t in goal_low for t in KB_TOPICS)
         if low.startswith("list"):
             kept.append(s)
@@ -72,7 +89,6 @@ def filter_plan(steps, goal):
         elif topic_ok:
             kept.append(s)
     return kept
-
 
 def make_plan(goal):
     for attempt in range(1, 3):
@@ -90,7 +106,7 @@ def make_plan(goal):
             steps = [s.strip() for s in steps if isinstance(s, str) and s.strip()]
             steps = list(dict.fromkeys(steps))   # drop repeated steps, keep order
             raw_steps = steps
-            steps = filter_plan(steps, goal)
+            steps = filter_plan(steps, goal, kb_match=goal_matches_kb(goal))
             if raw_steps and not steps:
                 print(f"  [debug] filter removed every step from: {raw_steps}")
             if steps:

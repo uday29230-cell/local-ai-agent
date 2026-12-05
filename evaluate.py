@@ -1,3 +1,4 @@
+import re
 import argparse
 import contextlib
 import io
@@ -55,8 +56,15 @@ def extract_final(output):
 
 
 def meets(text, item):
-    """item is 'a' or 'a|b' (either one is enough)."""
-    return any(option.strip().lower() in text for option in item.replace(",", "").split("|"))
+    """item is 'a' or 'a|b' (either one is enough). A number must not sit inside a longer number."""
+    for option in item.replace(",", "").split("|"):
+        option = option.strip().lower()
+        if option.isdigit():
+            if re.search(r"(?<!\d)" + option + r"(?!\d)", text):
+                return True
+        elif option in text:
+            return True
+    return False
 
 
 def grade(final, goal):
