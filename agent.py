@@ -122,6 +122,7 @@ def check_report(answer, goal, evidence_parts, problems):
 #     for gap in cov_gaps:
 #         parts.append(f"   - {gap}")
 #     return "\n".join(parts)
+
 def synthesize(goal, results, missing=(), ask_model=model_call):
     evidence_parts = []
     for r in results:
@@ -149,13 +150,16 @@ def synthesize(goal, results, missing=(), ask_model=model_call):
     problems = find_problems(answer, goal, evidence_parts)
     log = []
 
+    goal_words = {w.strip("?.,!:;'\"").lower() for w in goal.split()}
+    asks_for_total = bool(goal_words & {"total", "totals", "overall", "sum", "altogether"})
+
     for attempt in range(1, MAX_SUMMARY_RETRIES + 1):
         if not problems:
             break
         facts = "\n".join(f"- {fact}" for _, fact in problems)
         has_number_problem = any(name == "number" for name, _ in problems)
         extra = (" If the retrieved text has a total, state that total and nothing else numeric."
-                 if has_number_problem else "")
+                 if has_number_problem and asks_for_total else "")
         log.append(f"[Retry {attempt}] the first answer had {len(problems)} problem(s). "
                    f"Asking once more, with the facts written by code.")
         log.append("   first answer was: " + first_answer.replace("\n", " | ")[:150])
