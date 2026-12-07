@@ -14,7 +14,14 @@ def chat(messages, use_tools=False, json_mode=False):
     if json_mode:
         payload["format"] = "json"
     response = requests.post(URL, json=payload, timeout=120)
-    return response.json()["message"]
+    try:
+        data = response.json()
+    except ValueError:
+        raise requests.exceptions.RequestException("Ollama sent a reply that is not JSON: " + response.text[:100])
+    if not isinstance(data, dict) or "message" not in data:
+        detail = data.get("error") if isinstance(data, dict) else None
+        raise requests.exceptions.RequestException("Ollama sent a reply with no message: " + str(detail or data)[:100])
+    return data["message"]
 
 
 # --- Facts established by code ---
@@ -285,7 +292,48 @@ def check_list_coverage(answer, evidence_text):
     missing = [i for i in items if i.lower() not in low]
     return ("FLAGGED" if missing else "OK"), missing
 
-    
+SUPERLATIVE_MIN = re.compile(r"\b(smallest|lowest|cheapest|minimum|fewest|the least)\b", re.I)
+SUPERLATIVE_MAX = re.compile(r"\b(biggest|largest|highest|maximum|greatest|the most)\b", re.I)
+LABELLED_NUMBER = re.compile(r"^\s*([A-Za-z][A-Za-z &/_-]*?):\s*\$?(\d[\d,]*(?:\.\d+)?)\s*$")
+
+
+def labelled_numbers(evidence_text):
+    """Lines like 'Tools: 5000' from the sources, without any total line."""
+    if isinstance(evidence_text, (list, tuple)):
+        evidence_text = "\n".join(evidence_text)
+    lines = []
+    for piece in re.split(r"[\n|]+", evidence_text):
+        m = LABELLED_NUMBER.match(piece)
+        if not m:
+            continue
+        label, raw = m.group(1).strip(), m.group(2)
+        if "total" in label.lower():
+            continue
+        lines.append((label, raw, float(raw.replace(",", ""))))
+    return lines
+
+
+def check_superlative(answer, goal, evidence_text):
+    """If the goal asks for the smallest or the biggest line, check the answer against the sources.
+    Returns a list of (name, fact) problems: empty if the check does not apply or the answer is right."""
+    wants_min = bool(SUPERLATIVE_MIN.search(goal))
+    wants_max = bool(SUPERLATIVE_MAX.search(goal))
+    if wants_min == wants_max:          # neither word, or both
+        return []
+    lines = labelled_numbers(evidence_text)
+    if len(lines) < 2:
+        return []
+    target = min(v for _, _, v in lines) if wants_min else max(v for _, _, v in lines)
+    right = [(label, raw) for label, raw, v in lines if v == target]
+    answer_low = answer.lower()
+    answer_numbers = numbers_in(answer)
+    for label, raw in right:
+        if label.lower() in answer_low or normalize(raw) in answer_numbers:
+            return []
+    kind = "smallest" if wants_min else "biggest"
+    names = " and ".join(f"{label}: {raw}" for label, raw in right)
+    return [("superlative", f"the goal asks for the {kind} line; in the retrieved text that is {names}, "
+                            f"but the answer does not give it")] 
 
 # --- 4. Synthesize from raw tool output only, never from the model's step answers ---
 def check_goal_coverage(goal, evidence_text):

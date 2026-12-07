@@ -3,7 +3,7 @@ from tools import setup, list_files
 from sentence_check import grounding_report
 from pipeline import (chat, check_named_files, make_plan, run_step, print_report,
                     check_numbers_and_symbols, check_file_claims, check_denial,
-                    check_list_coverage, check_goal_coverage)
+                    check_list_coverage, check_goal_coverage, check_superlative)
 
 MAX_SUMMARY_RETRIES = 1
 
@@ -21,7 +21,7 @@ def build_prompt(goal, evidence_parts):
 
 
 def find_problems(answer, goal, evidence_parts):
-    """Run the four precise checks. Returns a list of (check_name, plain-English fact for the retry)."""
+    """Run the precise checks. Returns a list of (check_name, plain-English fact for the retry)."""
     all_evidence = " ".join(evidence_parts)
     problems = []
 
@@ -29,6 +29,8 @@ def find_problems(answer, goal, evidence_parts):
     for kind, value in num_problems:
         problems.append(("number", f"Your answer contains the {kind} '{value}', which does not appear "
                                    f"in the retrieved text. Use only numbers and symbols that appear in it."))
+
+    problems.extend(check_superlative(answer, goal, evidence_parts))
 
     _, cov_missing = check_list_coverage(answer, "\n".join(evidence_parts))
     if cov_missing:
