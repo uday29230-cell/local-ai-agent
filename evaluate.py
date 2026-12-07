@@ -15,6 +15,7 @@ from tools import setup, MODEL
 from eval_goals import GOALS
 from eval_goals_heldout import GOALS as HELDOUT_GOALS
 from eval_goals_fresh import GOALS as FRESH_GOALS
+from eval_goals_fresh2 import GOALS as FRESH2_GOALS
 
 RESULTS_DIR = "results"
 HEALTH_URL = "http://localhost:11434/api/tags"
@@ -119,7 +120,7 @@ def summarize(path):
     if not all_records:
         print("No records.")
         return
-    goal_by_id = {g["id"]: g for g in GOALS + HELDOUT_GOALS + FRESH_GOALS}
+    goal_by_id = {g["id"]: g for g in GOALS + HELDOUT_GOALS + FRESH_GOALS + FRESH2_GOALS}
     for r in all_records:        # re-grade from the saved answers, using the current goal lists
         if r["outcome"] in ("PASS", "BLOCKED", "FAIL_WARNED", "FAIL_SILENT"):
             passed, r["missing"], r["banned"] = grade(r["final"], goal_by_id[r["id"]])
@@ -152,7 +153,7 @@ def summarize(path):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--runs", type=int, default=3, help="runs per goal")
-    ap.add_argument("--goalset", choices=["main", "heldout", "fresh"], default="main",
+    ap.add_argument("--goalset", choices=["main", "heldout", "fresh", "fresh2"], default="main",
                     help="main = the 21 original goals, heldout = the 12 informal-wording goals, fresh = the 10 Day 51 goals")
     ap.add_argument("--ids", default="", help="comma-separated goal ids, e.g. 1,10,21 (default: all)")
     ap.add_argument("--summary", default="", help="just summarize an existing results file")
@@ -162,7 +163,7 @@ def main():
         summarize(args.summary)
         return
 
-    goals = {"main": GOALS, "heldout": HELDOUT_GOALS, "fresh": FRESH_GOALS}[args.goalset]
+    goals = {"main": GOALS, "heldout": HELDOUT_GOALS, "fresh": FRESH_GOALS, "fresh2": FRESH2_GOALS}[args.goalset]
     if args.ids:
         wanted = {int(x) for x in args.ids.split(",")}
         goals = [g for g in goals if g["id"] in wanted]
