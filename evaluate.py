@@ -14,6 +14,7 @@ from agent import run_goal
 from tools import setup, MODEL
 from eval_goals import GOALS
 from eval_goals_heldout import GOALS as HELDOUT_GOALS
+from eval_goals_fresh import GOALS as FRESH_GOALS
 
 RESULTS_DIR = "results"
 HEALTH_URL = "http://localhost:11434/api/tags"
@@ -118,7 +119,7 @@ def summarize(path):
     if not all_records:
         print("No records.")
         return
-    goal_by_id = {g["id"]: g for g in GOALS + HELDOUT_GOALS}
+    goal_by_id = {g["id"]: g for g in GOALS + HELDOUT_GOALS + FRESH_GOALS}
     for r in all_records:        # re-grade from the saved answers, using the current goal lists
         if r["outcome"] in ("PASS", "BLOCKED", "FAIL_WARNED", "FAIL_SILENT"):
             passed, r["missing"], r["banned"] = grade(r["final"], goal_by_id[r["id"]])
@@ -151,8 +152,8 @@ def summarize(path):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--runs", type=int, default=3, help="runs per goal")
-    ap.add_argument("--goalset", choices=["main", "heldout"], default="main",
-                    help="main = the 21 original goals, heldout = the 12 informal-wording goals")
+    ap.add_argument("--goalset", choices=["main", "heldout", "fresh"], default="main",
+                    help="main = the 21 original goals, heldout = the 12 informal-wording goals, fresh = the 10 Day 51 goals")
     ap.add_argument("--ids", default="", help="comma-separated goal ids, e.g. 1,10,21 (default: all)")
     ap.add_argument("--summary", default="", help="just summarize an existing results file")
     args = ap.parse_args()
@@ -161,14 +162,14 @@ def main():
         summarize(args.summary)
         return
 
-    goals = HELDOUT_GOALS if args.goalset == "heldout" else GOALS
+    goals = {"main": GOALS, "heldout": HELDOUT_GOALS, "fresh": FRESH_GOALS}[args.goalset]
     if args.ids:
         wanted = {int(x) for x in args.ids.split(",")}
         goals = [g for g in goals if g["id"] in wanted]
 
     os.makedirs(RESULTS_DIR, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d_%H%M")
-    prefix = "heldout_" if args.goalset == "heldout" else ""
+    prefix = "" if args.goalset == "main" else args.goalset + "_"
     path = os.path.join(RESULTS_DIR, f"eval_{prefix}{MODEL.replace(':', '-')}_{stamp}.jsonl")
     print(f"model: {MODEL}   goals: {len(goals)}   runs each: {args.runs}   saving to: {path}")
     if not wait_for_ollama(60):
