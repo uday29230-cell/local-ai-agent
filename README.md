@@ -70,6 +70,17 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/ask -ContentType "appl
 
 The reply is JSON with `answer`, `checks` (the check lines, kept apart from the answer), `checks_ok`, `missing_files`, `ok`, `sources` and the full `log`. `ok` is `false` whenever a file named in the goal is missing, so a caller does not need to read the log. Interactive docs are at `http://127.0.0.1:8000/docs`. The API wraps `run_goal` without changing it: it captures what `run_goal` prints and splits it by its own section markers. It handles one goal at a time. `python test_api.py` tests it with a fake agent, no Ollama needed.
 
+### Run it in Docker
+
+The `Dockerfile` packages the API. Ollama is not inside the container: it keeps running on your computer, and the container reaches it through `OLLAMA_HOST` (set to `http://host.docker.internal:11434` in the image; it defaults to `http://localhost:11434` when you run the code directly).
+
+```
+docker build -t local-ai-agent .
+docker run --rm -p 8000:8000 --name agent local-ai-agent
+```
+
+Then use the API as above. The image is 853 MB. The first build took about 11 minutes, almost all of it installing the dependencies; later builds reuse the cache when only the code changes. The Chroma index is built inside the container on first start, so the first start is slower, and it is rebuilt every time because the container keeps no volume. If the container cannot reach Ollama, check that Ollama is running; in my test on Docker Desktop for Windows the container reached Ollama on the host through `host.docker.internal`, and the container log showed the index being built and `POST /ask` returning 200. `python test_config.py` tests the address setting without Docker or Ollama.
+
 ## How it works
 
 1. **Pre-check (code):** files named in the goal that do not exist are reported before any model call.
