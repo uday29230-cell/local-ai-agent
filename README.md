@@ -4,7 +4,7 @@ A small agent that runs entirely on your machine with Ollama. It answers questio
 knowledge base (RAG), reads files from a sandboxed folder, plans multi-step tasks, and
 checks its own answers with deterministic code instead of trusting the model.
 
-I built it over about 48 sessions while learning AI engineering. The point of the project is
+I built it over about 51 sessions while learning AI engineering. The point of the project is
 not a polished chatbot. It is a record of where a small model fails and what code can and
 cannot do about it.
 
@@ -30,11 +30,21 @@ cannot do about it.
 ```
 python agent.py                  # runs four example goals
 python cli.py                    # simple menu: type your own goal, run an example, list files
-python evaluate.py --runs 3      # runs the 21 evaluation goals three times each (about 40 minutes)
+python evaluate.py --runs 3      # runs the 21 evaluation goals three times each (about 40 to 70 minutes)
+python evaluate.py --goalset heldout --runs 3   # 12 goals with informal wording (about 30 minutes)
+python evaluate.py --goalset fresh --runs 3     # 10 goals, written and committed before the first run (about 35 minutes)
+python evaluate.py --goalset fresh2 --runs 3    # 10 more goals, committed before the superlative check was measured (about 20 minutes)
 python test_checks.py            # offline tests for the checks (no Ollama needed)
 python test_retry.py             # offline tests for the retry logic and blocking (no Ollama needed)
 python test_goal_coverage.py     # offline tests for the coverage check (no Ollama needed)
 python test_aliases.py           # offline tests for file-name matching (no Ollama needed)
+python test_filter.py            # offline tests for the plan filter (no Ollama needed)
+python test_kb_match.py          # offline tests for the knowledge-base distance rule (no Ollama needed)
+python test_grader.py            # offline tests for the grader's word and number matching (no Ollama needed)
+python test_chat_errors.py       # offline tests for Ollama replies with no message (no Ollama needed)
+python test_superlative.py       # offline tests for the superlative check (no Ollama needed)
+python test_superlative_retry.py # offline tests for the superlative check inside the retry (no Ollama needed)
+python test_retry_total.py       # offline tests for when the retry asks for the total (no Ollama needed)
 ```
 
 The first run builds the Chroma index from `knowledge_base.txt`.
@@ -49,7 +59,10 @@ python agent.py
 ## How it works
 
 1. **Pre-check (code):** files named in the goal that do not exist are reported before any model call.
-2. **Plan:** the model proposes steps, then code filters out anything that is not a lookup or a file read.
+2. **Plan:** the model proposes steps, then code filters them. Anything that is not a lookup or a file
+   read is dropped. If the goal names a workspace file (by name, name without extension, or alias),
+   only reads of the named files are kept. If it names none, the planner's file reads are kept, unless
+   the goal is close to the knowledge base (search distance under 370), in which case file reads are dropped.
 3. **Execute:** a tool loop with guards (file boundary, argument checks, error messages that state facts).
 4. **Report (code):** each step gets a status such as DONE, DONE_UNVERIFIED or DONE_WITH_ERRORS.
 5. **Coverage (code):** if the goal names a workspace file whose content was never retrieved, or a
@@ -57,8 +70,8 @@ python agent.py
    INCOMPLETE notice that lists the gaps. Files are recognised by name, by name without the
    extension, and by a short alias list (for example "team meeting" for `meeting_notes.txt`).
 6. **Summary:** the model writes it from raw tool output only, never from its own step answers.
-7. **Checks (code):** number, list coverage, file claim and denial checks, plus an informational sentence check.
-8. **Retry:** one extra model call, with the problem described by code. A retry only replaces the answer if it has fewer problems.
+7. **Checks (code):** number, list coverage, file claim and denial checks, a superlative check (for "smallest" or "biggest" questions it compares the answer with the labelled numbers in the sources), plus an informational sentence check.
+8. **Retry:** one extra model call, with the problem described by code. A retry only replaces the answer if it has fewer problems. The hint "state the total" is added only when the goal itself asks for a total.
 9. **Sources:** the raw tool output is always printed under the answer.
 
 ## Files
@@ -74,9 +87,13 @@ python agent.py
 | `knowledge_base.txt` | The documents it searches |
 | `workspace/` | Three sample files the example goals read |
 | `eval_goals.py` | The 21 evaluation goals and what a correct answer must contain |
+| `eval_goals_heldout.py` | 12 goals with informal wording (ids 101 to 112) |
+| `eval_goals_fresh.py` | 10 goals (ids 201 to 210), committed before the first run |
+| `eval_goals_fresh2.py` | 10 more goals (ids 301 to 310), committed before the superlative check was measured |
+| `check_kb_distance.py` | Prints how close each goal is to the knowledge base (used to choose the 370 limit) |
 | `evaluate.py` | Runs the goals, grades the answers by code, saves every run |
 | `results/` | Saved evaluation runs (`.jsonl`), see the table below |
-| `test_checks.py`, `test_retry.py`, `test_goal_coverage.py`, `test_aliases.py` | Offline tests |
+| `test_checks.py`, `test_retry.py`, `test_goal_coverage.py`, `test_aliases.py`, `test_filter.py`, `test_kb_match.py`, `test_grader.py`, `test_chat_errors.py`, `test_superlative.py`, `test_superlative_retry.py`, `test_retry_total.py` | Offline tests |
 
 ## Results
 
@@ -87,6 +104,7 @@ python agent.py
 | Baseline | 51 (81%) | 2 | 4 | 6 | `eval_llama3.2-3b_20261202_1632.jsonl` |
 | After the file-name fix, with a regression | 53 (84%) | 0 | 2 | 8 | `eval_llama3.2-3b_20261202_1915.jsonl` |
 | After correcting the regression | 61 (97%) | 1 | 0 | 1 | `eval_llama3.2-3b_20261203_1126.jsonl` |
+| After the Day 50 filter redesign | 59 (94%) | 1 | 2 | 1 | `eval_llama3.2-3b_20261205_1049.jsonl` |
 
 "Blocked" means the coverage check refused to answer, so no wrong answer was shown.
 
@@ -103,6 +121,35 @@ python agent.py
   the same 21 goals it was measured on.
 - To re-read a saved run: `python evaluate.py --summary results\eval_llama3.2-3b_20261203_1126.jsonl`
 
+### Does it generalise? Goals the fix was not tuned on
+
+| Goal set | Runs | Correct | Note | File in `results/` |
+|---|---|---|---|---|
+| 12 informal-wording goals, alias fix only | 36 | 6 (17%) | The plan filter deleted every step in 29 of 36 runs | `eval_heldout_llama3.2-3b_20261203_1650.jsonl` |
+| Same 12 goals, after the filter redesign | 36 | 27 (75%), or 29 on a lenient reading | Partly tuned: I read the failures before the redesign | `eval_heldout_llama3.2-3b_20261205_1007.jsonl` |
+| 10 fresh goals, run once | 30 | 14 (47%); my reading of the answers: 13 to 15 | Goals committed before the run; 13 of the 16 wrong answers had no warning | `eval_fresh_llama3.2-3b_20261205_1218.jsonl` |
+| The same 10 fresh goals on `llama3.1:8b` | 30 | 19 (63%); my reading: 19 | No answers from memory; one run crashed (`KeyError: 'message'`); no code was changed for this run | `eval_fresh_llama3.1-8b_20261205_1549.jsonl` |
+| 10 more fresh goals (301 to 310), after the superlative check | 30 | 23 (77%) raw; my reading of the answers: 18 to 23 | Goals committed before the run | `eval_fresh2_llama3.2-3b_20261207_0944.jsonl` |
+| Goals 301 to 306 only, on the old code (commit `34b40bc`) | 18 | 8 (44%) | The baseline for the superlative check | `eval_fresh2_llama3.2-3b_20261207_1009.jsonl` |
+
+- **A fix measured on its own goals says little.** The alias fix scored 97% on the 21 goals it was tuned on and 17% on goals worded differently.
+- **The redesign gave up something.** On the 21 original goals it moved 61 to 59 of 63: two goals improved and three got worse. One of them, "What is Kubernetes?", went from 3/3 to 1/3: the planner pads unanswerable questions with file reads, the new filter keeps them, and the model answered from memory.
+- **A grader bug, found by reading answers.** "5000" matched inside "25000". Re-grading every saved run changed one held-out result (28 to 27) and no main-set result.
+- **Failures on the fresh goals fell into three kinds.** (1) The right file was read but the model gave the wrong answer: "biggest thing we spend on" got 25000 (the total) twice, "smallest budget line" got 8000 twice. No check can see this, because the number is in the file. (2) The wrong file was read, or nothing: the todo list was never read for "Am I supposed to be reviewing anything?", and for a knowledge-base question the model rewrote its search to "self-healing job setup", which was refused. (3) An answer from the model's own memory: "Terraform is a cloud hosting service."
+- **Reading failures uses up a goal set.** The held-out set was partly tuned for that reason, and the fresh set is now read too. Another honest test needs new goals.
+- **Small samples:** 30 runs means one run is 3 points, and the 10 goals are mine.
+- **A bigger model helped, but not where it matters most.** The 8B stopped answering from memory ("Terraform is a cloud hosting service" did not recur) and gave fewer odd refusals. It still got comparison questions wrong: "What's my smallest budget line?" got 8000 in all three runs (the answer is 5000), and the travel question got "We budgeted 25000" twice. Every check passed these answers, because the numbers are in the file.
+
+### Two small fixes and a superlative check (Day 52)
+
+- **Crash fix.** An Ollama reply with no `message` field raised `KeyError` and ended a whole run. It is now a request error that the planner already handles.
+- **Retry fix.** On any number problem the retry told the model to "state the total". Over all saved runs, 14 retries ended with an answer containing 25000: 11 were right because the goal asked for the total, 3 were wrong. The hint is now added only when the goal asks for a total.
+- **Superlative check.** For "smallest", "biggest", "lowest", "most" and similar questions, code reads the lines like `Tools: 5000` from the sources (the total line is ignored) and checks that the answer gives the right line, by name or number. If not, the retry gets the right line as a fact.
+- **Measured on goals written before the run, against the old code.** On the superlative goals (301 to 304) the new code got 11 of 12 and the old code 7 of 12 (9 and 5 on my stricter reading). Most of the gain is goal 303 ("What's the largest item in the budget?"): the old code answered with the total in 3 of 3 runs. In the one run I traced, the first answer was "Total." and the retry, told that the biggest line is Cloud hosting: 12000, fixed it.
+- **What it does not fix.** For categories that are not in the files the result was 1 of 6 on both the old and the new code. "How much was set aside for hiring?" got the total (25000) in 6 of 6 runs. The check can also swap one wrong answer for another: for "What is the biggest travel expense?" it turned "25000" into "Cloud hosting: 12000". It would also flag an honest "not in the files" answer to a superlative question, though I did not see that cause a wrong answer.
+- **A cost of Day 50.** In 4 of the 30 answers the todo list was dumped after the right budget answer, because the planner's file reads are kept when the goal names no file.
+- **Caveat.** I wrote the check after reading goals 201 and 204. Goals 301 to 304 are new, but written in a similar style. A difference of 4 runs out of 12 is small.
+
 ## What I learned (known limits)
 
 These are real results from my runs, not hypotheticals.
@@ -116,13 +163,20 @@ These are real results from my runs, not hypotheticals.
 - **After a fix, re-run everything and compare goal by goal.** An overall number can rise while two goals break.
 - **Code should state the facts.** The missing-file notice, the INCOMPLETE notice and the raw `SOURCES` block are printed by code and were correct in every run.
 - **Only the coverage check blocks.** The other checks flag a wrong answer but still print it, with the flags and sources beside it.
-- **File-name aliases are a hand-written list.** A goal that describes a file in words that are not on the list will not trigger the coverage check.
+- **File-name aliases are a hand-written list.** A goal that describes a file in words that are not on the list will not trigger the coverage check. Since Day 50 the plan filter no longer depends on them for goals that name no file, but then the planner's choice of file goes unchecked (see the fresh-goal failures above).
+- **Most wrong answers on new goals carried no warning** (13 of 16 on the fresh set).
 - **If Ollama is unreachable, the agent says "Nothing was retrieved".** That hides the real cause.
 
 ## Roadmap
 
 - Run the same 21 goals on `llama3.1:8b` for a proper comparison.
-- Add goals the aliases and filter were not tuned on, to test whether the fix generalises.
+- Run the held-out goals on `llama3.1:8b` too (the fresh goals are done, see above).
+- Handle an Ollama reply that has no `message` field. It crashed one 8B run.
+- Answer "how much for X" honestly when X is not one of the lines in the file (goal 306 got the total in 6 of 6 runs).
+- Stop the superlative check from flagging honest "not in the files" answers.
+- When the model's own search query finds nothing, retry the search with the goal text.
+- Close the "list ..." hole in the plan filter and accept planner verbs such as "Open" and "Search".
+- Write a new set of goals, committed first, for the next honest generalisation test.
 - Extend blocking to the other checks, or show their flags above the answer.
 - Catch answers that use a real number for the wrong item, such as the total instead of one line.
 - Report "Ollama unreachable" instead of "Nothing was retrieved".
