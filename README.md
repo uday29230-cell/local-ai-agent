@@ -150,6 +150,10 @@ python agent.py
 - **A cost of Day 50.** In 4 of the 30 answers the todo list was dumped after the right budget answer, because the planner's file reads are kept when the goal names no file.
 - **Caveat.** I wrote the check after reading goals 201 and 204. Goals 301 to 304 are new, but written in a similar style. A difference of 4 runs out of 12 is small.
 
+### A check that did not work (Day 53)
+
+I tried to catch goals about a category that is not in the file ("How much was set aside for hiring?") by measuring the embedding distance from the goal's category word to the file's labels (`check_category_distance.py`). Before running it I wrote the rule: build the check only if every real match scores below every non-match. It failed. "aws" (0.499) and "infrastructure" (0.571) are real matches, but they scored worse than "hiring" (0.484), which is not in the file, and "salaries", "marketing", "travel", "rent" and "snacks" (0.519 to 0.569) also scored below "infrastructure". A cut-off near 0.45 would fit the 18 words I had seen and nothing I had not, so I dropped the idea and kept the script as the evidence.
+
 ## What I learned (known limits)
 
 These are real results from my runs, not hypotheticals.
@@ -171,8 +175,7 @@ These are real results from my runs, not hypotheticals.
 
 - Run the same 21 goals on `llama3.1:8b` for a proper comparison.
 - Run the held-out goals on `llama3.1:8b` too (the fresh goals are done, see above).
-- Handle an Ollama reply that has no `message` field. It crashed one 8B run.
-- Answer "how much for X" honestly when X is not one of the lines in the file (goal 306 got the total in 6 of 6 runs).
+- Answer "how much for X" honestly when X is not one of the lines in the file (goal 306 got the total in 6 of 6 runs). An embedding-distance check was tried on Day 53 and does not separate the cases (see above); a text check that flags an answer equal to the Total line when the goal did not ask for a total is untested.
 - Stop the superlative check from flagging honest "not in the files" answers.
 - When the model's own search query finds nothing, retry the search with the goal text.
 - Close the "list ..." hole in the plan filter and accept planner verbs such as "Open" and "Search".
