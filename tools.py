@@ -3,7 +3,7 @@ import requests
 from rag_pipeline import retrieve_top_chunk, check_grounding, build_index_if_needed, DISTANCE_THRESHOLD
 from sentence_check import grounding_report
 
-URL = "http://localhost:11434/api/chat"
+URL = os.environ.get("OLLAMA_HOST", "http://localhost:11434").rstrip("/") + "/api/chat"
 #MODEL = "llama3.2:3b"
 MODEL = os.environ.get("AGENT_MODEL", "llama3.2:3b")
 MAX_STEPS = 5

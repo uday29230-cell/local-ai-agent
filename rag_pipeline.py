@@ -1,3 +1,5 @@
+import os
+OLLAMA = os.environ.get("OLLAMA_HOST", "http://localhost:11434").rstrip("/")
 import requests
 import chromadb
 import re
@@ -12,7 +14,7 @@ EMBEDDING_MODEL = "nomic-embed-text"
 
 def get_embedding(text):
     response = requests.post(
-        "http://localhost:11434/api/embeddings",
+       OLLAMA + "/api/embeddings",
         json={"model": EMBEDDING_MODEL, "prompt": text},
         timeout=60
     )
@@ -49,7 +51,7 @@ def generate_answer(query, chunk):
 
 Based on the context above, answer this question: {query}"""
     response = requests.post(
-        "http://localhost:11434/api/chat",
+        OLLAMA + "/api/chat",
         json={"model": GENERATION_MODEL, "messages": [{"role": "user", "content": rag_prompt}], "stream": False},
         timeout=120
     )
