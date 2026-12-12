@@ -1,4 +1,7 @@
+# import requests
+import os
 import requests
+from hosted import gemini_chat
 from tools import setup, list_files
 from sentence_check import grounding_report
 from pipeline import (chat, check_named_files, make_plan, run_step, print_report,
@@ -8,8 +11,18 @@ from pipeline import (chat, check_named_files, make_plan, run_step, print_report
 MAX_SUMMARY_RETRIES = 1
 
 
+# def model_call(messages):
+#     """The real model call. Tests replace this with a fake."""
+#     return chat(messages)["content"].strip()
+
 def model_call(messages):
-    """The real model call. Tests replace this with a fake."""
+    """The summary model call. SUMMARY_BACKEND=gemini uses the hosted model; the default is local Ollama.
+    Tests replace this with a fake."""
+    backend = os.environ.get("SUMMARY_BACKEND", "").strip().lower()
+    if backend == "gemini":
+        return gemini_chat(messages).strip()
+    if backend not in ("", "ollama"):
+        raise ValueError(f"Unknown SUMMARY_BACKEND: {backend!r} (use 'gemini' or leave it unset)")
     return chat(messages)["content"].strip()
 
 
