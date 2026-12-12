@@ -45,6 +45,11 @@ python test_chat_errors.py       # offline tests for Ollama replies with no mess
 python test_superlative.py       # offline tests for the superlative check (no Ollama needed)
 python test_superlative_retry.py # offline tests for the superlative check inside the retry (no Ollama needed)
 python test_retry_total.py       # offline tests for when the retry asks for the total (no Ollama needed)
+python test_api.py               # offline tests for the web API, with a fake agent (no Ollama needed)
+python test_config.py            # offline tests for the OLLAMA_HOST setting (no Ollama needed)
+python test_hosted.py            # offline tests for the Gemini call, with a fake server (no network needed)
+python test_backend.py           # offline tests for choosing the summary model (no Ollama needed)
+python test_eval_label.py        # offline tests for how a run is named (no Ollama needed)
 ```
 
 The first run builds the Chroma index from `knowledge_base.txt`.
@@ -55,6 +60,19 @@ To try another model, set `AGENT_MODEL` before running (PowerShell shown). The d
 $env:AGENT_MODEL = "llama3.1:8b"
 python agent.py
 ```
+
+### Use a hosted model for the summary step (optional)
+
+Only the final summary can use a hosted model (Gemini). Planning, file reads and every check stay local. Set the key in your own terminal window and never put it in a file or commit it:
+
+```
+$env:GEMINI_API_KEY = "your-key"
+$env:SUMMARY_BACKEND = "gemini"        # unset it (or set "ollama") to go back to the local model
+$env:GEMINI_MODEL = "gemini-3.5-flash-lite"   # optional; model names are retired over time
+python evaluate.py --goalset fresh2 --runs 3
+```
+
+A run with a hosted summary is labelled in the results file name and records, for example `llama3.2:3b+gemini:gemini-3.5-flash-lite`. An unknown `SUMMARY_BACKEND` value, or a missing key, stops the run at once instead of quietly using the local model. Free-tier providers may use what you send; only the fake files in `workspace/` went through it.
 
 ### Run it as an API
 
@@ -105,6 +123,9 @@ Then use the API as above. The image is 853 MB. The first build took about 11 mi
 |---|---|
 | `agent.py` | Entry point, summary, retry |
 | `cli.py` | Simple menu |
+| `api.py` | Web API (FastAPI) that wraps `run_goal`; returns answer, checks, missing files and sources as JSON |
+| `hosted.py` | Optional Gemini call for the summary step |
+| `Dockerfile`, `.dockerignore` | Container for the API (Ollama stays on the host) |
 | `pipeline.py` | Planning, step execution, the checks, file-name matching |
 | `tools.py` | Tools, file boundary, system prompt |
 | `sentence_check.py` | Word-overlap check on sentences |
@@ -116,9 +137,10 @@ Then use the API as above. The image is 853 MB. The first build took about 11 mi
 | `eval_goals_fresh.py` | 10 goals (ids 201 to 210), committed before the first run |
 | `eval_goals_fresh2.py` | 10 more goals (ids 301 to 310), committed before the superlative check was measured |
 | `check_kb_distance.py` | Prints how close each goal is to the knowledge base (used to choose the 370 limit) |
+| `check_category_distance.py` | The Day 53 measurement that ruled out an embedding check for missing categories |
 | `evaluate.py` | Runs the goals, grades the answers by code, saves every run |
 | `results/` | Saved evaluation runs (`.jsonl`), see the table below |
-| `test_checks.py`, `test_retry.py`, `test_goal_coverage.py`, `test_aliases.py`, `test_filter.py`, `test_kb_match.py`, `test_grader.py`, `test_chat_errors.py`, `test_superlative.py`, `test_superlative_retry.py`, `test_retry_total.py` | Offline tests |
+| `test_checks.py`, `test_retry.py`, `test_goal_coverage.py`, `test_aliases.py`, `test_filter.py`, `test_kb_match.py`, `test_grader.py`, `test_chat_errors.py`, `test_superlative.py`, `test_superlative_retry.py`, `test_retry_total.py`, `test_api.py`, `test_config.py`, `test_hosted.py`, `test_backend.py`, `test_eval_label.py` | Offline tests |
 
 ## Results
 
@@ -179,6 +201,18 @@ Then use the API as above. The image is 853 MB. The first build took about 11 mi
 
 I tried to catch goals about a category that is not in the file ("How much was set aside for hiring?") by measuring the embedding distance from the goal's category word to the file's labels (`check_category_distance.py`). Before running it I wrote the rule: build the check only if every real match scores below every non-match. It failed. "aws" (0.499) and "infrastructure" (0.571) are real matches, but they scored worse than "hiring" (0.484), which is not in the file, and "salaries", "marketing", "travel", "rent" and "snacks" (0.519 to 0.569) also scored below "infrastructure". A cut-off near 0.45 would fit the 18 words I had seen and nothing I had not, so I dropped the idea and kept the script as the evidence.
 
+### Would a bigger summary model help? Gemini (Day 59)
+
+I swapped only the summary model for `gemini-3.5-flash-lite` (planner, file reads and checks unchanged) and ran goals 301 to 310 three times. The prediction was written and committed first (commit `fa74aff`): 25 to 28 of 30, goal 306 right in at least 2 of 3 runs, and "better" meaning at least 3 more passes than the local 3B's 23 of 30 on the same code.
+
+- **Result: 21 of 30 as graded, the prediction missed.** One honest answer ("The retrieved text does not list hiring.") was marked wrong because "does not list" is not on the honest-wording list I fixed in advance. I did not edit the list; read generously Gemini scores 22 of 30. The 3B's wrong answers on goals 305 and 306 contained no honest wording, so its 23 stands. That is a tie.
+- **Per goal** the differences are one run each, in both directions: 301 went 2/3 to 3/3, 304 3/3 to 2/3, 305 1/3 to 0/3, 307 3/3 to 2/3; the other six goals scored the same.
+- **Why a better writer did not help.** Of the nine non-passes, three were todo-list dumps (the local planner read `todo.txt` for a budget question, and the prompt says to copy lists exactly, which a capable model does faithfully), one was a block because `budget.txt` was never read, and the rest were goals about things not in the files (305 and 306). Those failures happen before the summary is written. That reading is a hypothesis from nine answers.
+- **A difference the pass count hides.** On goal 306 the 3B answered "25000" in 3 of 3 runs, once as "25000 was set aside for hiring". Gemini never stated an amount for hiring (one honest answer, one dump of the budget lines, one reply that just said "Hiring"). Three runs each, so this is suggestive only.
+- **A bug in my own check, confirmed.** On goal 305 ("What is the biggest travel expense?") Gemini's first answer in one run was honest ("there is no mention of travel expenses"). A retry fired and replaced it with the todo list plus "Cloud hosting: 12000". Run offline, the superlative check does flag that honest answer. The saved run did not record which check triggered the retry, so I call this strong evidence, not proof. In the other two runs no retry fired and Gemini itself answered "Cloud hosting: 12000".
+- **Time:** 47 minutes for the 30 runs against 21 minutes for the 3B. I did not time the Gemini calls, so I do not know whether that is network time, the model, or the 15-second wait my code adds after a rate-limit reply.
+- **Caveats:** 30 runs, so the 21 against 23 is within noise; the goals had been read once already; one hosted model; only fake files were sent.
+
 ## What I learned (known limits)
 
 These are real results from my runs, not hypotheticals.
@@ -195,13 +229,17 @@ These are real results from my runs, not hypotheticals.
 - **File-name aliases are a hand-written list.** A goal that describes a file in words that are not on the list will not trigger the coverage check. Since Day 50 the plan filter no longer depends on them for goals that name no file, but then the planner's choice of file goes unchecked (see the fresh-goal failures above).
 - **Most wrong answers on new goals carried no warning** (13 of 16 on the fresh set).
 - **If Ollama is unreachable, the agent says "Nothing was retrieved".** That hides the real cause.
+- **The superlative check can flag an honest answer, and the retry then makes it worse.** Reproduced offline (Day 59). It needs a fix that is measured, because skipping the check for "not in the files" wording would also let a bad non-answer through.
+- **A better summary model does not fix a bad read.** With Gemini writing the summary the score was unchanged, and the "copy each item exactly" instruction makes a capable model copy padded lists faithfully.
+- **If the hosted model fails, the message says "could not reach Ollama".** The evaluation counts those runs as no result, but the text is misleading.
 
 ## Roadmap
 
 - Run the same 21 goals on `llama3.1:8b` for a proper comparison.
 - Run the held-out goals on `llama3.1:8b` too (the fresh goals are done, see above).
 - Answer "how much for X" honestly when X is not one of the lines in the file (goal 306 got the total in 6 of 6 runs). An embedding-distance check was tried on Day 53 and does not separate the cases (see above); a text check that flags an answer equal to the Total line when the goal did not ask for a total is untested.
-- Stop the superlative check from flagging honest "not in the files" answers.
+- Stop the superlative check from flagging honest "not in the files" answers (confirmed on Day 59), and record which check triggered each retry.
+- Revisit the "copy each item exactly" instruction in the summary prompt, which turns padded todo reads into dumps.
 - When the model's own search query finds nothing, retry the search with the goal text.
 - Close the "list ..." hole in the plan filter and accept planner verbs such as "Open" and "Search".
 - Write a new set of goals, committed first, for the next honest generalisation test.

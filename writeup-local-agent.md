@@ -127,6 +127,16 @@ It did not help the goals about things that are not in the files. "How much was 
 
 I also tried to catch those goals with embeddings: measure how far the goal's category word is from the file's labels, and flag the goal when it is far. I wrote the rule first (build it only if every real match scores below every non-match) and then ran it on 18 words. It failed: "aws" (0.499) and "infrastructure" (0.571) scored worse than "hiring" (0.484), which is not in the file. A threshold near 0.45 would have fit the words I had already seen, so I dropped the idea instead of choosing one.
 
+## 10. Would a hosted model write better summaries?
+
+My limits list said I had not tested a larger model for the summary step. I could not use AWS Bedrock (no account), so I used the free Gemini API and changed only one thing: the summary model. Planning, file reads and all the checks stayed local. Before the run I committed a prediction: 25 to 28 of 30 on goals 301 to 310, goal 306 right in at least 2 of 3 runs, and "better" meaning at least 3 more passes than the local 3B's 23.
+
+It scored 21 of 30. One of the misses was my grader's: an honest "does not list hiring" was not on my pre-set wording list, so on a generous reading it is 22. Either way it is a tie, not a win, and the prediction was wrong. The nine non-passes were not summary-writing problems. Three were the model copying a todo list that the local planner had read for a budget question (my prompt tells it to copy lists exactly, and a capable model does what it is told), one was the coverage check correctly withholding an answer because `budget.txt` was never read, and the rest were questions about things that are not in the files.
+
+The pass count hides one difference. For "How much was set aside for hiring?" the 3B said "25000" in all three runs. Gemini never stated an amount. That is three runs each, so I would not lean on it, but it is the kind of difference that matters more to a reader than a percentage.
+
+It also exposed a bug in my own Day 52 check. For "What is the biggest travel expense?" Gemini's first answer in one run was honest ("there is no mention of travel expenses"). A retry fired and replaced it with the todo list plus "Cloud hosting: 12000". Run offline, my superlative check does flag that honest answer, so it very likely caused the retry. The saved run did not record which check fired, so I say "very likely". The run also took 47 minutes against 21 for the 3B, and I do not know why because I did not time the calls.
+
 ## Takeaways
 
 1. Prompts are requests, code is a guarantee. Put anything that must hold in code.
@@ -142,6 +152,9 @@ I also tried to catch those goals with embeddings: measure how far the goal's ca
 11. Fixing one cause moves the failures to the next one. Once my filter stopped deleting correct steps, the remaining failures were the model drawing wrong conclusions from good data, and none of my checks can see those.
 12. Measure a new check against the old code on goals you wrote first, and read one log of it working. The comparison showed the gain, and the log showed how it works and where it cannot help.
 13. Write the pass rule before you run an experiment. When the result misses it, drop the idea. Choosing a threshold afterwards only fits the data you have already seen.
+14. Find where the failure happens before you swap the model. A better summary writer cannot fix what was never read, and a more obedient one copies a bad read faithfully.
+15. A pass count can hide a difference that matters. Two setups scored the same, but one stated a false amount every time and the other never did. Read the wrong answers, not only the totals.
+16. A check you wrote can hurt too. Log which check triggers a retry, so you can tell when your own safeguard made an answer worse.
 
 ## Limits, stated plainly
 
@@ -149,9 +162,9 @@ I also tried to catch those goals with embeddings: measure how far the goal's ca
 - When Ollama is unreachable, the agent says "Nothing was retrieved", which hides the real cause.
 - Only the coverage check blocks. The other checks (numbers, sentence overlap, file claims) still flag and allow one retry, but a wrong answer can still reach the reader with a warning under it.
 - The plan filter still lets padded "list ..." steps through.
-- The superlative check covers only questions about labelled numbers like `Tools: 5000`. A question about a category that is not in the files ("How much was set aside for hiring?") still gets the total, in 6 of 6 of my runs, and the check can flag an honest answer to such a question. An embedding-distance check for these goals did not separate real matches from non-matches (section 9).
+- The superlative check covers only questions about labelled numbers like `Tools: 5000`. A question about a category that is not in the files ("How much was set aside for hiring?") still gets the total, in 6 of 6 of my runs, and the check can flag an honest answer to such a question (reproduced offline on Day 59, where a retry then made an honest answer worse). An embedding-distance check for these goals did not separate real matches from non-matches (section 9).
 - Because the planner's file reads are kept when the goal names no file, some answers carry extra, unrelated lines from another file (4 of 30 in the last set).
 - The coverage check blocks the answer but does not fix the plan, so the user still has to rephrase and try again. It matches files by name plus a short hand-written alias list, and topics by name, so a goal that describes a file in other words that are not on the list will not trigger it. The plan filter no longer depends on those aliases for goals that name no file, but then the planner's choice of file goes unchecked. Short answers are also skipped by the sentence check.
-- I tested one larger model (8B), on an 8 GB laptop. A much larger or hosted model might behave differently. I have not tested one.
+- I tested one larger local model (8B) on an 8 GB laptop, and one hosted model (Gemini, free tier) for the summary step only, on 10 goals. A hosted model for planning as well, or a different one, might behave differently. I did not use AWS Bedrock.
 
 Code, README, tests and the saved runs are on GitHub: https://github.com/uday29230-cell/local-ai-agent
