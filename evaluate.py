@@ -12,6 +12,7 @@ import requests
 
 from agent import run_goal
 from tools import setup, MODEL
+from hosted import DEFAULT_MODEL as GEMINI_DEFAULT
 from eval_goals import GOALS
 from eval_goals_heldout import GOALS as HELDOUT_GOALS
 from eval_goals_fresh import GOALS as FRESH_GOALS
@@ -19,6 +20,22 @@ from eval_goals_fresh2 import GOALS as FRESH2_GOALS
 
 RESULTS_DIR = "results"
 HEALTH_URL = "http://localhost:11434/api/tags"
+
+def run_label(model, backend, gemini_model):
+    """Name of the setup being measured, used in result records and file names."""
+    backend = (backend or "").strip().lower() or "ollama"
+    if backend == "ollama":
+        return model
+    if backend == "gemini":
+        return f"{model}+gemini:{gemini_model}"
+    raise SystemExit(f"Unknown SUMMARY_BACKEND: {backend!r} (use 'gemini' or leave it unset)")
+
+
+MODEL_LABEL = run_label(MODEL, os.environ.get("SUMMARY_BACKEND"),
+                        os.environ.get("GEMINI_MODEL", GEMINI_DEFAULT))
+if MODEL_LABEL != MODEL and not os.environ.get("GEMINI_API_KEY"):
+    raise SystemExit("SUMMARY_BACKEND=gemini needs GEMINI_API_KEY set in this PowerShell window.")
+
 # lines that end the final-answer part of the printed output
 STOP_LINES = ("[Retry", "[Sentence check", "[Precise checks", "[Coverage check", "SOURCES", "[Added by code]")
 
@@ -110,7 +127,7 @@ def run_one(goal):
         outcome = "CRASH"
     else:
         outcome = classify(final, warned, passed)
-    return {"id": goal["id"], "goal": goal["goal"], "model": MODEL, "outcome": outcome,
+    return {"id": goal["id"], "goal": goal["goal"], "model": MODEL_LABEL, "outcome": outcome,
             "missing": missing, "banned": banned, "warned": warned, "retried": "[Retry" in output,
             "seconds": round(time.time() - start), "crashed": crashed, "final": final, "output": output}
 
@@ -171,8 +188,8 @@ def main():
     os.makedirs(RESULTS_DIR, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d_%H%M")
     prefix = "" if args.goalset == "main" else args.goalset + "_"
-    path = os.path.join(RESULTS_DIR, f"eval_{prefix}{MODEL.replace(':', '-')}_{stamp}.jsonl")
-    print(f"model: {MODEL}   goals: {len(goals)}   runs each: {args.runs}   saving to: {path}")
+    path = os.path.join(RESULTS_DIR, f"eval_{prefix}{MODEL_LABEL.replace(':', '-')}_{stamp}.jsonl")
+    print(f"model: {MODEL_LABEL}   goals: {len(goals)}   runs each: {args.runs}   saving to: {path}")
     if not wait_for_ollama(60):
         print("Ollama is not running. Start it, then run this again.")
         return
