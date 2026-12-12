@@ -137,6 +137,10 @@ The pass count hides one difference. For "How much was set aside for hiring?" th
 
 It also exposed a bug in my own Day 52 check. For "What is the biggest travel expense?" Gemini's first answer in one run was honest ("there is no mention of travel expenses"). A retry fired and replaced it with the todo list plus "Cloud hosting: 12000". Run offline, my superlative check does flag that honest answer, so it very likely caused the retry. The saved run did not record which check fired, so I say "very likely". The run also took 47 minutes against 21 for the 3B, and I do not know why because I did not time the calls.
 
+## 11. What a framework added
+
+To say honestly that I had used a framework, I rebuilt the retrieval step with LangChain in a separate folder: about 25 lines for chunking, a store and a chain, with 9 offline tests that use LangChain's own fake embeddings and a fake model. It saved plumbing, and it gave me none of what this write-up is about: no plan filter, no coverage check, no number check. I asked it four questions once each. It answered the lowest budget line and the total correctly, and it answered "how much was set aside for hiring?" honestly, which my agent mostly did not. I changed too many things at once (the prompt wording, the temperature, chunks instead of whole files) to say why. So the framework changed little; the prompt may have mattered, and that is my next thing to measure.
+
 ## Takeaways
 
 1. Prompts are requests, code is a guarantee. Put anything that must hold in code.
@@ -155,6 +159,7 @@ It also exposed a bug in my own Day 52 check. For "What is the biggest travel ex
 14. Find where the failure happens before you swap the model. A better summary writer cannot fix what was never read, and a more obedient one copies a bad read faithfully.
 15. A pass count can hide a difference that matters. Two setups scored the same, but one stated a false amount every time and the other never did. Read the wrong answers, not only the totals.
 16. A check you wrote can hurt too. Log which check triggers a retry, so you can tell when your own safeguard made an answer worse.
+17. A framework saves plumbing, not judgment. The checks and the measuring were still mine to write, and one sentence in a prompt may matter more than the library.
 
 ## Limits, stated plainly
 

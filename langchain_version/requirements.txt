@@ -1,0 +1,4 @@
+langchain-ollama==1.2.0
+langchain-chroma==1.2.0
+langchain-text-splitters==1.2.0
+langchain-core==1.9.4

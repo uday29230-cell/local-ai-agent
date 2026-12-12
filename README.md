@@ -125,6 +125,7 @@ Then use the API as above. The image is 853 MB. The first build took about 11 mi
 | `cli.py` | Simple menu |
 | `api.py` | Web API (FastAPI) that wraps `run_goal`; returns answer, checks, missing files and sources as JSON |
 | `hosted.py` | Optional Gemini call for the summary step |
+| `langchain_version/` | A small LangChain version of the retrieval step, with its own requirements and 9 offline tests |
 | `Dockerfile`, `.dockerignore` | Container for the API (Ollama stays on the host) |
 | `pipeline.py` | Planning, step execution, the checks, file-name matching |
 | `tools.py` | Tools, file boundary, system prompt |
@@ -213,6 +214,28 @@ I swapped only the summary model for `gemini-3.5-flash-lite` (planner, file read
 - **Time:** 47 minutes for the 30 runs against 21 minutes for the 3B. I did not time the Gemini calls, so I do not know whether that is network time, the model, or the 15-second wait my code adds after a rate-limit reply.
 - **Caveats:** 30 runs, so the 21 against 23 is within noise; the goals had been read once already; one hosted model; only fake files were sent.
 
+### A LangChain version for comparison (Day 60)
+
+The folder `langchain_version/` has a small LangChain version of the retrieval step: `lc_rag.py` (about 25 lines: chunking, an in-memory Chroma store, and a prompt, model and parser chain), `test_lc_rag.py` (9 offline tests using LangChain's fake embeddings and a fake model) and `lc_demo.py` (four questions over `workspace/`). It has its own `requirements.txt` and should be installed in a separate virtual environment. It has none of the planner, the filter or the checks.
+
+```
+python -m venv lc-venv
+lc-venv\Scripts\Activate.ps1
+pip install -r langchain_version/requirements.txt
+cd langchain_version
+python test_lc_rag.py     # offline
+python lc_demo.py         # needs Ollama
+```
+
+I ran four questions once each, at temperature 0, with no grading, so this is a quick look and not a measurement. The prediction I wrote first: total right, hiring either honest or wrong, and nothing to warn about the second case.
+
+- **Total:** "The total budget is $25,000." Right, but with a currency symbol that my number check would have flagged.
+- **Lowest line:** Tools, 5000. Right.
+- **Hiring:** "The retrieved text does not contain the amount set aside for hiring." The honest answer, which the 3B agent ("25000" in 3 of 3 runs) and the Gemini runs mostly did not give.
+- **Most important task:** it said the text gives no priority. Arguably honest, since the file has no priorities, but my grader would not accept it.
+
+What I take from it: a framework removes plumbing (splitting, the store, composing the chain) and gives no judgment; it has none of the checks. The honest hiring answer is interesting, but I changed several things at once: this prompt tells the model it may say the text lacks the answer and my summary prompt does not, the temperature is 0, retrieval returns chunks instead of whole files, and the system and human messages are separate. I cannot attribute it to any one of them. The cheapest lead is that one sentence in the prompt, which I have not measured.
+
 ## What I learned (known limits)
 
 These are real results from my runs, not hypotheticals.
@@ -240,6 +263,7 @@ These are real results from my runs, not hypotheticals.
 - Answer "how much for X" honestly when X is not one of the lines in the file (goal 306 got the total in 6 of 6 runs). An embedding-distance check was tried on Day 53 and does not separate the cases (see above); a text check that flags an answer equal to the Total line when the goal did not ask for a total is untested.
 - Stop the superlative check from flagging honest "not in the files" answers (confirmed on Day 59), and record which check triggered each retry.
 - Revisit the "copy each item exactly" instruction in the summary prompt, which turns padded todo reads into dumps.
+- Add "If the retrieved text does not contain the answer, say so" to the summary prompt and measure it on goals 305 and 306 and on a new set (a one-run LangChain demo with that sentence answered "hiring" honestly).
 - When the model's own search query finds nothing, retry the search with the goal text.
 - Close the "list ..." hole in the plan filter and accept planner verbs such as "Open" and "Search".
 - Write a new set of goals, committed first, for the next honest generalisation test.
